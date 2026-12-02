@@ -420,7 +420,7 @@ function defaultDB(){
     {id:uid(),name:'Cash',icon:'💵',color:'#FFD23F',opening:0},
     {id:uid(),name:'Bank',icon:'🏦',color:'#3DCB7B',opening:0},
     {id:uid(),name:'UPI Wallet',icon:'📱',color:'#FF5A4D',opening:0}
-  ],tx:[],notes:[],noteMode:'move',budget:{total:0,cats:{}}};
+  ],tx:[],notes:[],noteMode:'move',budget:{total:0,cats:{},months:{}}};
 }
 function normalize(d){
   if(!d||typeof d!=='object'||!Array.isArray(d.accounts)||!Array.isArray(d.tx)) return null;
@@ -443,11 +443,19 @@ function normalize(d){
       until:(typeof n.until==='string'&&validDate(n.until))?n.until:'',
       doneOn:Array.isArray(n.doneOn)?n.doneOn.filter(function(x){return typeof x==='string'&&validDate(x);}).slice(0,3000):[]};
   });
-  var bud={total:0,cats:{}};
+  var bud={total:0,cats:{},months:{}};
+  function cleanB(o){
+    var r={total:0,cats:{}};
+    if(o&&typeof o==='object'){
+      if(isFinite(o.total)&&o.total>0) r.total=Math.round(o.total);
+      if(r.total>0&&o.cats&&typeof o.cats==='object') Object.keys(o.cats).forEach(function(k){var v=o.cats[k];if(isFinite(v)&&v>0&&k.length<=20) r.cats[k]=Math.round(v);});
+    }
+    return r;
+  }
   if(d.budget&&typeof d.budget==='object'){
-    if(isFinite(d.budget.total)&&d.budget.total>0) bud.total=Math.round(d.budget.total);
-    if(bud.total>0&&d.budget.cats&&typeof d.budget.cats==='object') Object.keys(d.budget.cats).forEach(function(k){
-      var v=d.budget.cats[k];if(isFinite(v)&&v>0&&k.length<=20) bud.cats[k]=Math.round(v);});
+    var c0=cleanB(d.budget);bud.total=c0.total;bud.cats=c0.cats;
+    if(d.budget.months&&typeof d.budget.months==='object') Object.keys(d.budget.months).forEach(function(k){
+      if(/^\d{4}-(0[1-9]|1[0-2])$/.test(k)){var c1=cleanB(d.budget.months[k]);if(c1.total>0) bud.months[k]=c1;}});
   }
   return {v:1,currency:CURRENCIES.indexOf(d.currency)>=0?d.currency:'₹',weekStart:d.weekStart===1?1:0,noteMode:d.noteMode==='fixed'?'fixed':'move',accounts:accs,tx:tx,notes:notes,budget:bud};
 }
@@ -886,7 +894,8 @@ function txRow(x,clickable){
 }
 
 /* =============== budget =============== */
-function budgetOn(){return !!db.budget&&db.budget.total>0;}
+function budgetFor(pre){var ym=pre.slice(0,7),o=db.budget.months&&db.budget.months[ym];if(o&&o.total>0) return {b:o,own:true};if(db.budget.total>0) return {b:db.budget,own:false};return null;}
+function anyBudget(){return db.budget.total>0||Object.keys(db.budget.months||{}).length>0;}
 function catIcon(kind,name){var l=CATS[kind]||[];for(var i=0;i<l.length;i++) if(l[i][1]===name) return l[i][0];return '✨';}
 function spentIn(pre){
   var t=0,cats={};
@@ -895,22 +904,23 @@ function spentIn(pre){
 }
 function bcls(p){return p>=1?'over':(p>=.8?'warn':'ok');}
 function bbar(p){return '<div class="bbar"><i class="'+bcls(p)+'" style="width:'+Math.max(p>0?3:0,Math.min(100,p*100)).toFixed(1)+'%"></i></div>';}
-function budgetMsg(spent){var rem=db.budget.total-spent;return rem>=0?fmtFit(rem)+' left 🎯':'Over by '+fmtFit(-rem)+' 😬';}
+function budgetMsg(spent,b){var rem=b.total-spent;return rem>=0?fmtFit(rem)+' left 🎯':'Over by '+fmtFit(-rem)+' 😬';}
 function budgetMini(pre){
-  if(!budgetOn()) return '';
-  var sp=spentIn(pre).total,b=db.budget.total,p=sp/b;
-  return '<div class="card bmini click" data-action="goto-rep"><div class="bm-top"><b>🎯 Budget</b><span>'+fmtFit(sp)+' of '+fmtFit(b)+'</span></div>'+bbar(p)+'<small class="'+(p>=1?'neg':'')+'">'+budgetMsg(sp)+'</small></div>';
+  var f=budgetFor(pre);if(!f) return '';
+  var sp=spentIn(pre).total,b=f.b,p=sp/b.total;
+  return '<div class="card bmini click" data-action="goto-rep"><div class="bm-top"><b>🎯 Budget'+(f.own?' <span class="rtag">this month</span>':'')+'</b><span>'+fmtFit(sp)+' of '+fmtFit(b.total)+'</span></div>'+bbar(p)+'<small class="'+(p>=1?'neg':'')+'">'+budgetMsg(sp,b)+'</small></div>';
 }
 function budgetCard(pre,y,m){
-  if(!budgetOn()) return '<div class="card"><span class="h2">🎯 Monthly budget</span><p class="note" style="margin:0 0 10px">Optional. Set a spending limit to see how much is left each month. Don\'t need it? Just skip it, nothing to set up.</p><button class="btn sm yellow" data-action="set-budget">＋ Set a budget</button></div>';
-  var sp=spentIn(pre),b=db.budget,p=sp.total/b.total;
-  var h='<div class="card"><div class="sec-row"><span class="h2">🎯 Monthly budget</span><button class="btn sm yellow" data-action="set-budget">✏️ Edit</button></div>'+
+  var f=budgetFor(pre);
+  if(!f) return '<div class="card"><span class="h2">🎯 Monthly budget</span><p class="note" style="margin:0 0 10px">Optional. Set a limit for every month, or just for '+MONTHS[m]+'. Don\'t need one? Just skip it, nothing to set up.</p><button class="btn sm yellow" data-action="set-budget">＋ Set a budget</button></div>';
+  var sp=spentIn(pre),b=f.b,p=sp.total/b.total;
+  var h='<div class="card"><div class="sec-row"><span class="h2">🎯 Budget'+(f.own?' <span class="rtag">just '+MON_S[m]+'</span>':'')+'</span><button class="btn sm yellow" data-action="set-budget">✏️ Edit</button></div>'+
     '<div class="bm-top"><b>'+num('r-bs',sp.total,1)+' of '+fmtFit(b.total)+'</b><span class="'+(p>=1?'neg':'pos')+'">'+Math.round(p*100)+'%</span></div>'+bbar(p)+
-    '<p class="note" style="margin:8px 0 6px;font-weight:700;opacity:1">'+budgetMsg(sp.total)+'</p>';
+    '<p class="note" style="margin:8px 0 6px;font-weight:700;opacity:1">'+budgetMsg(sp.total,b)+'</p>';
   var t=new Date();
   if(t.getFullYear()===y&&t.getMonth()===m){
     var left=dim(y,m)-t.getDate()+1,rem=b.total-sp.total;
-    if(rem>0&&left>0) h+='<p class="note" style="margin:0 0 8px">About '+fmtFit(Math.floor(rem/left))+' a day for the next '+left+' day'+(left>1?'s':'')+'.</p>';
+    if(rem>0&&left>0) h+='<p class="note" style="margin:0 0 8px">About '+fmtFit(Math.floor(rem/left/100)*100)+' a day for the next '+left+' day'+(left>1?'s':'')+'.</p>';
   }
   Object.keys(b.cats).forEach(function(c){
     var lim=b.cats[c],sc=sp.cats[c]||0,pc=sc/lim;
@@ -918,23 +928,33 @@ function budgetCard(pre,y,m){
   });
   return h+'</div>';
 }
+function bsrc(scope,ym){
+  var o=scope==='month'?(db.budget.months&&db.budget.months[ym]):db.budget;
+  if(!o||!(o.total>0)) o=(scope==='month'&&db.budget.total>0)?db.budget:null;
+  var r={total:o?toInput(o.total):'',cats:{}};
+  CATS.out.forEach(function(c){r.cats[c[1]]=o&&o.cats&&o.cats[c[1]]?toInput(o.cats[c[1]]):'';});
+  return r;
+}
 function openBudget(){
-  bsheet={total:budgetOn()?toInput(db.budget.total):'',cats:{}};
-  CATS.out.forEach(function(c){bsheet.cats[c[1]]=db.budget.cats&&db.budget.cats[c[1]]?toInput(db.budget.cats[c[1]]):'';});
+  var ym=view.cy+'-'+pad(view.cm+1),own=!!(db.budget.months&&db.budget.months[ym]),scope=own?'month':'all';
+  var d=bsrc(scope,ym);
+  bsheet={scope:scope,ym:ym,total:d.total,cats:d.cats};
   removeLayer('bud');
   var el=document.createElement('div');el.className='layer-bud';
   el.innerHTML='<div class="overlay" data-action="close-bud" style="z-index:60"></div><div class="sheet" style="z-index:61" role="dialog" aria-modal="true"><div class="grab"></div><div id="bf"></div></div>';
   $('#layers').appendChild(el);document.body.classList.add('lock');paintBudget();
 }
 function paintBudget(){
-  var d=bsheet;
-  $('#bf').innerHTML='<div class="sheet-head"><div><h2>Monthly budget</h2><small>Optional · applies to every month</small></div><button class="x" data-action="close-bud" aria-label="Close">✕</button></div>'+
-    '<p class="note" style="margin:10px 0 0">Don\'t want a budget? Just close this. You can change or remove it any time.</p>'+
-    '<label class="lbl">Total limit per month</label><div class="amount"><span>'+esc(db.currency)+'</span><input data-bind="b-total" inputmode="decimal" placeholder="e.g. 20000" value="'+esc(d.total)+'"></div>'+
+  var d=bsheet,ml=MONTHS[+d.ym.slice(5,7)-1]+' '+d.ym.slice(0,4),sc=d.scope;
+  var has=sc==='month'?!!(db.budget.months&&db.budget.months[d.ym]):db.budget.total>0;
+  $('#bf').innerHTML='<div class="sheet-head"><div><h2>Budget</h2><small>Optional · set it for all months or just one</small></div><button class="x" data-action="close-bud" aria-label="Close">✕</button></div>'+
+    '<div class="chips" style="margin-top:12px"><button type="button" class="chip '+(sc==='all'?'on':'')+'" data-action="b-scope" data-v="all">Every month</button><button type="button" class="chip '+(sc==='month'?'on':'')+'" data-action="b-scope" data-v="month">Just '+esc(ml)+'</button></div>'+
+    '<p class="note" style="margin:8px 0 0">'+(sc==='all'?'Used for every month that doesn\'t have its own budget.':'Only '+esc(ml)+' uses this. Other months keep their own or the "Every month" budget.')+'</p>'+
+    '<label class="lbl">Total limit '+(sc==='all'?'per month':'for '+esc(ml))+'</label><div class="amount"><span>'+esc(db.currency)+'</span><input data-bind="b-total" inputmode="decimal" placeholder="e.g. 20000" value="'+esc(d.total)+'"></div>'+
     '<label class="lbl">Limit per category <small>(optional)</small></label>'+
     CATS.out.map(function(c){return '<div class="brow"><span>'+c[0]+' '+c[1]+'</span><div class="amount sm"><span>'+esc(db.currency)+'</span><input data-bind="b-cat" data-cat="'+c[1]+'" inputmode="decimal" placeholder="no limit" value="'+esc(d.cats[c[1]])+'"></div></div>';}).join('')+
     '<div class="err" id="b-err"></div>'+
-    '<div class="row" style="margin-top:6px"><button class="btn big" data-action="save-bud">Save budget</button>'+(budgetOn()?'<button class="btn red" data-action="del-bud" aria-label="Remove budget">🗑️</button>':'')+'</div>';
+    '<div class="row" style="margin-top:6px"><button class="btn big" data-action="save-bud">Save budget</button>'+(has?'<button class="btn red" data-action="del-bud" aria-label="Remove this budget">🗑️</button>':'')+'</div>';
 }
 function saveBudget(){
   var d=bsheet,err=function(m){var e=$('#b-err');e.textContent=m;e.classList.remove('shake');void e.offsetWidth;e.classList.add('shake');};
@@ -942,11 +962,13 @@ function saveBudget(){
   if(!isFinite(total)||total<0||total>1e13) return err('Check the total limit');
   var cats={},any=false;
   for(var k in d.cats){if(d.cats[k]!==''){var v=toMinor(d.cats[k]);if(!isFinite(v)||v<0||v>1e13) return err('Check the '+k+' limit');if(v>0){cats[k]=v;any=true;}}}
-  if(total===0){
-    if(any) return err('Add a total limit first (category limits are optional)');
-    db.budget={total:0,cats:{}};save();removeLayer('bud');bsheet=null;renderActive();toast('No budget set');return;
-  }
-  db.budget={total:total,cats:cats};save();removeLayer('bud');bsheet=null;renderActive();toast('Budget saved 🎯');
+  if(total===0&&any) return err('Add a total limit first (category limits are optional)');
+  var months=db.budget.months||{};
+  if(d.scope==='month'){
+    if(total>0) months[d.ym]={total:total,cats:cats};else delete months[d.ym];
+    db.budget.months=months;
+  }else db.budget={total:total,cats:total>0?cats:{},months:months};
+  save();removeLayer('bud');bsheet=null;renderActive();toast(total>0?'Budget saved 🎯':'Budget cleared');
 }
 
 /* =============== render: reports =============== */
@@ -1066,7 +1088,7 @@ function renderMore(){
       '<div class="set" style="display:block"><b>Notes inside date boxes</b><div class="segs two" style="margin:8px 0 0">'+
         '<button class="seg '+(db.noteMode!=='fixed'?'on':'')+'" data-action="nmode" data-v="move">Moving ✨</button>'+
         '<button class="seg '+(db.noteMode==='fixed'?'on':'')+'" data-action="nmode" data-v="fixed">Fixed</button></div></div>'+
-      '<div class="set"><b>Monthly budget <small style="font-weight:500;opacity:.7">(optional)</small></b><button class="btn sm yellow" data-action="set-budget">'+(budgetOn()?'✏️ Edit':'＋ Set')+'</button></div>'+
+      '<div class="set"><b>Monthly budget <small style="font-weight:500;opacity:.7">(optional)</small></b><button class="btn sm yellow" data-action="set-budget">'+(anyBudget()?'✏️ Edit':'＋ Set')+'</button></div>'+
     '</div>'+
     '<div class="card"><span class="h2">Backup 💾</span>'+
       '<p class="note">Everything is stored <b>only on this device</b>. Make a backup before clearing app data or uninstalling.</p>'+
@@ -1289,7 +1311,10 @@ var H={
   'set-budget':function(){openBudget();},
   'close-bud':function(){removeLayer('bud');bsheet=null;},
   'save-bud':function(){saveBudget();},
-  'del-bud':function(){askConfirm({title:'Remove your budget?',text:'Your spending history stays. Only the limits are removed.',ok:'Remove',onOk:function(){db.budget={total:0,cats:{}};save();removeLayer('bud');bsheet=null;renderActive();toast('Budget removed');}});},
+  'b-scope':function(el){var sc=el.dataset.v;if(sc===bsheet.scope) return;var d=bsrc(sc,bsheet.ym);bsheet.scope=sc;bsheet.total=d.total;bsheet.cats=d.cats;paintBudget();},
+  'del-bud':function(){var sc=bsheet.scope,ym=bsheet.ym;askConfirm({title:sc==='month'?'Remove this month\'s budget?':'Remove the every-month budget?',text:'Your spending history stays. Only the limits are removed.',ok:'Remove',onOk:function(){
+    if(sc==='month'){delete db.budget.months[ym];}else{db.budget.total=0;db.budget.cats={};}
+    save();removeLayer('bud');bsheet=null;renderActive();toast('Budget removed');}});},
   'close-acc':function(){removeLayer('acc');asheet=null;},
   'a-icon':function(el){asheet.icon=el.dataset.v;paintAcc();},
   'a-color':function(el){asheet.color=el.dataset.v;paintAcc();},
