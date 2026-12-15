@@ -1,0 +1,27 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.gullak.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.gullak.app"
+        minSdk 24
+        targetSdk 34
+        versionCode((project.findProperty("versionCode") ?: "1") as Integer)
+        versionName "1.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
