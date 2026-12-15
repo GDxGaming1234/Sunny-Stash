@@ -184,6 +184,29 @@ nav .fab{width:52px;height:52px;border-radius:50%;background:var(--y);color:#0a0
 .empty{text-align:center;padding:22px 10px;color:var(--mute);font-size:15px}
 </style>
 
+<style>
+#fest{position:fixed;inset:0;z-index:64;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.55)}
+#fest.on{display:flex;animation:ff .35s ease}
+.gl #fest{-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.fc{width:100%;max-width:360px;text-align:center;padding:30px 22px 22px;border-radius:26px;background:var(--solid);border:1px solid var(--line);animation:fp .5s cubic-bezier(.2,.9,.3,1.2)}
+.gl .fc{-webkit-backdrop-filter:blur(22px) saturate(160%);backdrop-filter:blur(22px) saturate(160%)}
+.fc h2{font-size:32px;font-weight:800;margin:6px 0 8px}
+.fc p{color:var(--mute);margin-bottom:22px;font-size:16px}
+.fbig svg{width:84px;height:84px;color:var(--ink)}
+.fdate{color:var(--mute);font-size:13px;display:block;margin-top:8px}
+@keyframes ff{from{opacity:0}to{opacity:1}}
+@keyframes fp{from{transform:translateY(24px) scale(.92);opacity:0}to{transform:none;opacity:1}}
+#fx2{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
+#fc{position:relative;width:100%;display:flex;justify-content:center}
+.fs{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 14px;margin:-6px 0 12px;border-radius:16px;background:rgba(255,214,10,.13);border:1px solid rgba(255,214,10,.42)}
+.gl .fs{-webkit-backdrop-filter:var(--glass);backdrop-filter:var(--glass)}
+.fs b{display:block;font-size:15px;font-weight:700}
+.fs small{display:block;color:var(--mute);font-size:13px;line-height:1.3}
+.fi svg{width:36px;height:36px;display:block;color:var(--ink)}
+.fm{color:var(--mute);font-size:22px}
+.c.skp{background:var(--soft);border:1px dashed var(--mute);color:var(--mute)}
+</style>
+
 <div id="app"></div>
 
 <nav><div class="in">
@@ -197,6 +220,7 @@ nav .fab{width:52px;height:52px;border-radius:50%;background:var(--y);color:#0a0
 <div id="sw"><div id="sheet"></div></div>
 <div id="toast"></div>
 <canvas id="fx"></canvas>
+<div id="fest"><canvas id="fx2"></canvas><div id="fc"></div></div>
 
 <script>
 {
@@ -264,25 +288,27 @@ const yrs=y=>(y===1?'1 year':y+' years'),mos=m=>(m===1?'1 month':m+' months');
 function durHuman(f,n){const d=n*FREQ[f].days;if(d<28)return '';if(d<350)return mos(Math.max(1,half(d/30.44)));return yrs(half(d/365.25))}
 function durTxt(f,n){const h=durHuman(f,n),base=pl(n,FREQ[f].unit.toLowerCase());return h&&!(f==='monthly'&&n<12)?`${base} (${h})`:base}
 function growthPer(c){return c.step>0?Math.pow(1+c.step/100,FREQ[c.freq].days/30.44)-1:0}
-function customAmounts(c){const n=c.count,g=growthPer(c);
+const revOn=c=>!!c.reverse&&(c.style==='rising'||c.style==='compound'||c.step>0);
+function customAmounts(c){const a=baseAmounts(c);return revOn(c)?a.slice().reverse():a}
+function baseAmounts(c){const n=c.count,g=growthPer(c);
   if(c.mode==='amount')return Array.from({length:n},(_,i)=>Math.max(1,Math.round(c.amount*Math.pow(1+g,i))));
   const avg=c.target/n,r=avg>=5000?100:avg>=1000?10:avg>=100?5:1;
   const w=Array.from({length:n},(_,i)=>c.style==='compound'?Math.pow(1+g,i):c.style==='rising'&&n>1?1+2*i/(n-1):1);return distribute(c.target,w,r)}
 function projectFV(a,f,rate){const rp=rate>0?Math.pow(1+rate/100,FREQ[f].days/365.25)-1:0;let bal=0,inv=0;const pts=[];
   a.forEach((v,i)=>{bal=bal*(1+rp)+v;inv+=v;pts.push([inv,bal])});return {inv,fv:bal,pts}}
-function styleTxt(c){return c.style==='compound'||c.mode==='amount'&&c.step>0?`deposits that grow ${c.step}% every month`:c.style==='rising'?'deposits that rise step by step':'the same amount every time'}
+function styleTxt(c){const rv=revOn(c);return c.style==='compound'||c.mode==='amount'&&c.step>0?(rv?`deposits that start big and shrink ${c.step}% every month`:`deposits that grow ${c.step}% every month`):c.style==='rising'?(rv?'deposits that start big and ease down':'deposits that rise step by step'):'the same amount every time'}
 function def(pid){if(DEFS[pid])return DEFS[pid];const P=S.plans[pid]||{},c0=P.custom||{name:'Goal',target:1,count:1,style:'equal'},c={...c0,freq:P.freq||'daily',rate:0};
   const tot=customAmounts(c).reduce((x,y)=>x+y,0);
   return {name:c.name,tag:inr(tot),custom:true,c,freqs:[c.freq],anyOrder:false,
     desc:`Your own goal: ${inr(tot)} over ${durTxt(c.freq,c.count)}, with ${styleTxt(c)}.`,
     amounts:()=>customAmounts(c),
-    rule:f=>c.style==='compound'||c.step>0?`${FREQ[f].every} the deposit grows a little, adding up to ${c.step}% more each month, like a step-up SIP.`:c.style==='rising'?`${FREQ[f].every} the amount rises a little. The last deposit is about 3× the first.`:`The same amount ${FREQ[f].per}. Small rounding differences go into the last deposits.`,
+    rule:f=>c.style==='compound'||c.step>0?(revOn(c)?`${FREQ[f].every} the deposit shrinks a little. You start with the biggest one and finish with the smallest.`:`${FREQ[f].every} the deposit grows a little, adding up to ${c.step}% more each month, like a step-up SIP.`):c.style==='rising'?(revOn(c)?`${FREQ[f].every} the amount drops a little. The first deposit is about 3× the last.`:`${FREQ[f].every} the amount rises a little. The last deposit is about 3× the first.`):`The same amount ${FREQ[f].per}. Small rounding differences go into the last deposits.`,
     boost:()=>false}}
 const goalIds=()=>Object.keys(S.plans).filter(k=>k.startsWith('g_')&&S.plans[k]);
 
 const memo={};
 function amtsOf(pid,f,m){const c=S.plans[pid]&&S.plans[pid].custom;const k=pid+f+m+(c?JSON.stringify(c):'');return memo[k]||(memo[k]=def(pid).amounts(f,m))}
-function amts(pid){const p=S.plans[pid];return amtsOf(pid,p.freq,p.mult||1)}
+function amts(pid){const p=S.plans[pid],b=amtsOf(pid,p.freq,p.mult||1);if(!p.ov)return b;const a=b.slice();for(const k in p.ov)if(+k<a.length)a[+k]=p.ov[k];return a}
 function slotDate(p,i){return p.freq==='daily'?addDays(p.start,i):p.freq==='weekly'?addDays(p.start,7*i):addMonths(p.start,i)}
 function slotName(pid,f,i){return pid==='p365'?'Number '+(i+1):FREQ[f].unit+' '+(i+1)}
 const slotWord=pid=>def(pid).anyOrder?'number':'deposit';
@@ -291,6 +317,7 @@ function info(pid){
   const p=S.plans[pid],a=amts(pid),n=a.length,t=today(),D=def(pid);
   const paid=new Map();let saved=0;
   p.deps.forEach(d=>{saved+=d.amt;d.slots.forEach(s=>paid.set(s,d.id))});
+  const skSet=new Set();(p.skips||[]).forEach(r=>r.slots.forEach(j=>{paid.set(j,'skip:'+r.id);skSet.add(j)}));
   let slotSum=0;paid.forEach((_,s)=>slotSum+=a[s]);
   const tgt=a.reduce((x,y)=>x+y,0);
   let cur=-1;const dd=diffDays(p.start,t);
@@ -304,10 +331,10 @@ function info(pid){
     if(next<0)for(let i=0;i<n;i++)if(!paid.has(i)){next=i;break}
   }else{
     for(let i=0;i<cur;i++)if(!paid.has(i))overdue++;
-    let i=cur;if(i>=0&&!paid.has(i))i--;while(i>=0&&paid.has(i)){streak++;i--}
+    let i=cur;if(i>=0&&!paid.has(i))i--;while(i>=0&&paid.has(i)){if(!skSet.has(i))streak++;i--}
     for(let k=0;k<n;k++)if(!paid.has(k)){next=k;break}
   }
-  return {p,a,n,paid,saved,tgt,extra:saved-slotSum,cur,overdue,streak,next,pct:Math.min(1,saved/tgt),done:paid.size===n||saved>=tgt}
+  return {p,a,n,paid,skipped:skSet,saved,tgt,extra:saved-slotSum,cur,overdue,streak,next,pct:Math.min(1,saved/tgt),done:paid.size===n||saved>=tgt}
 }
 const active=()=>[...PIDS,...goalIds()].filter(k=>S.plans[k]);
 
@@ -335,12 +362,12 @@ function tick(){cx.clearRect(0,0,cv.width,cv.height);
 function celebrate(pid,before){const I=info(pid);let hit=null;
   [.25,.5,.75,1].forEach(m=>{if(before<m&&I.pct>=m)hit=m});
   if(hit){confetti(160);toast(hit===1?`${def(pid).name} complete! ${inr(I.saved)} saved`:`${hit*100}% done. Keep going`)}
-  else confetti(40);buzz();return !!hit}
+  else confetti(festNow()?80:40);buzz();return !!hit}
 
 /* ---------- actions ---------- */
 const A={};
 A.tick=(pid,i)=>{const p=S.plans[pid],a=amts(pid),b=info(pid).pct;if(info(pid).paid.has(i))return;
-  p.deps.push({id:uid(),amt:a[i],date:today(),slots:[i],type:'tick'});save();closeSheet();render();if(!celebrate(pid,b))toast(`${inr(a[i])} saved ✓`)};
+  p.deps.push({id:uid(),amt:a[i],date:today(),slots:[i],type:'tick'});save();closeSheet();render();if(!celebrate(pid,b))toast(festPre()+`${inr(a[i])} saved ✓`)};
 A.untick=(pid,i)=>{const p=S.plans[pid],d=p.deps.find(d=>d.slots.includes(i));if(!d)return;
   if(d.type==='tick'&&d.slots.length===1){p.deps=p.deps.filter(x=>x!==d);toast('Tick removed')}
   else{d.slots=d.slots.filter(s=>s!==i);toast('Tick removed, money kept as bonus')}
@@ -355,17 +382,54 @@ A.addMoney=pid=>{const amt=Math.round(+$('#am').value||0);if(amt<=0){toast('Ente
   const date=$('#ad').value||today(),note=$('#an').value.trim(),order=$('#ord')?$('#ord').dataset.v:'small';
   const b=info(pid).pct,r=plan(pid,amt,order);
   S.plans[pid].deps.push({id:uid(),amt,date,note,slots:r.slots,type:'add'});save();closeSheet();render();
-  if(!celebrate(pid,b))toast(`${inr(amt)} added · ${pl(r.slots.length,slotWord(pid))} ticked`)};
+  if(!celebrate(pid,b))toast(festPre()+`${inr(amt)} added · ${pl(r.slots.length,slotWord(pid))} ticked`)};
 A.start=pid=>{const s=V.setup;S.plans[pid]={start:s.start||today(),freq:s.freq,mult:s.mult,deps:[],created:today()};save();confetti(100);toast(`${DEFS[pid].name} started`);location.hash='plan-'+pid};
 A.resetPlan=pid=>{if(DEFS[pid])S.plans[pid]=null;else delete S.plans[pid];save();closeSheet();location.hash='plans';render();toast('Plan deleted')};
 A.resetAll=()=>{S={name:S.name,plans:{p365:null,lakh1:null,lakh2:null}};save();closeSheet();render();toast('Everything cleared')};
 A.ask=(msg,fn,arg)=>{openSheet(`<h3>Are you sure?</h3><p class="mute" style="margin-bottom:16px">${msg}</p><div class="btns"><button class="btn" data-a="close">Cancel</button><button class="btn em" data-a="${fn}" data-p="${arg||''}">Yes, do it</button></div>`)};
 A.close=closeSheet;
-A.slot=(pid,i)=>{const I=info(pid),p=I.p,D=def(pid),d=slotDate(p,i),isPaid=I.paid.has(i),dep=isPaid?p.deps.find(x=>x.id===I.paid.get(i)):null;
+A.slot=(pid,i)=>{const I=info(pid),p=I.p,D=def(pid),d=slotDate(p,i),isPaid=I.paid.has(i),isSk=I.skipped.has(i),dep=isPaid&&!isSk?p.deps.find(x=>x.id===I.paid.get(i)):null;
   const late=!D.anyOrder&&i<I.cur&&!isPaid;
+  const rec=isSk?(p.skips||[]).find(s=>s.slots.includes(i)):null,lastRec=p.skips&&p.skips.length?p.skips[p.skips.length-1]:null;
+  const amt=isSk?rec.prev[rec.slots.indexOf(i)]:I.a[i];let status,btn;
+  if(isSk){status=`Skipped on ${fdate(rec.date)}. The ${inr(amt)} was spread over later deposits`;
+    btn=lastRec&&rec.id===lastRec.id?`<button class="btn full" data-a="unskip" data-p="${pid}|${rec.id}">Undo skip</button>`:'<p class="mute" style="font-size:13px;text-align:center">Only the latest skip can be undone</p>'}
+  else if(isPaid){status='<span style="color:var(--g)">Saved on '+fdate(dep.date)+'</span>';btn=`<button class="btn dang full" data-a="untick" data-p="${pid}" data-i="${i}">Remove tick</button>`}
+  else{status=late?'<span style="color:var(--red)">Missed, still pending</span>':'Not saved yet';
+    btn=`<button class="btn pri full" data-a="tick" data-p="${pid}" data-i="${i}">✓ I saved ${inr(I.a[i])}</button>${D.anyOrder?'':`<button class="btn full" style="margin-top:8px" data-a="skipOpen" data-p="${pid}" data-i="${i}">Can't save this one? Skip or pause</button>`}`}
   openSheet(`<h3>${slotName(pid,p.freq,i)}</h3><p class="mute">${D.anyOrder?'Fill it any time':'Due '+fdate(d)}${D.boost(p.freq,i)?' · Payday boost':''}</p>
-  <div class="big"><div class="amt">${inr(I.a[i])}</div><div class="mute">${isPaid?'<span style="color:var(--g)">Saved on '+fdate(dep.date)+'</span>':late?'<span style="color:var(--red)">Missed, still pending</span>':'Not saved yet'}</div></div>
-  ${isPaid?`<button class="btn dang full" data-a="untick" data-p="${pid}" data-i="${i}">Remove tick</button>`:`<button class="btn pri full" data-a="tick" data-p="${pid}" data-i="${i}">✓ I saved ${inr(I.a[i])}</button>`}`)};
+  <div class="big"><div class="amt">${inr(amt)}</div><div class="mute">${status}</div></div>${btn}`)};
+/* skip / pause: the skipped amount is spread over the remaining deposits */
+function skipCalc(pid,i,k){const I=info(pid),n=I.n,sl=[];
+  for(let j=i;j<n&&sl.length<k;j++)if(!I.paid.has(j))sl.push(j);
+  if(!sl.length)return null;
+  const last=sl[sl.length-1],start=Math.max(last+1,I.cur),tg=[];
+  for(let j=start;j<n;j++)if(!I.paid.has(j)&&!sl.includes(j))tg.push(j);
+  const pool=sl.reduce((s,j)=>s+I.a[j],0),add=tg.map(()=>0);
+  if(tg.length){const b=Math.floor(pool/tg.length);let rem=pool-b*tg.length;tg.forEach((_,x)=>add[x]=b);for(let x=tg.length-1;rem>0;x--,rem--)add[x]++}
+  return {I,sl,tg,pool,add}}
+function skipSheet(pid){const sk=V.skip,c=skipCalc(pid,sk.i,sk.k),p=S.plans[pid],u=FREQ[p.freq].unit.toLowerCase();
+  if(!c){toast('Nothing left to skip');return}
+  const ok=c.tg.length>0,lo=ok?Math.min(...c.add):0,hi=ok?Math.max(...c.add):0;
+  const nm=c.sl.length>1?slotName(pid,p.freq,c.sl[0])+' to '+slotName(pid,p.freq,c.sl[c.sl.length-1]):slotName(pid,p.freq,c.sl[0]);
+  openSheet(`<h3>Skip or pause</h3><p class="mute">Not well, or money is tight? Skip it. The amount is spread over your remaining deposits, so the goal total stays the same.</p>
+  <label class="f">How many ${u}s to skip, starting from ${slotName(pid,p.freq,c.sl[0])}</label><div class="seg">${[1,2,3,5,7].map(k=>`<button class="${sk.k===k?'on':''}" data-a="skipK" data-p="${pid}" data-i="${k}">${k}</button>`).join('')}</div>
+  <div class="note">${ok?`<b>${inr(c.pool)}</b> (${nm}) will be spread over the next <b>${c.tg.length}</b> deposits, ${lo===hi?`<b>+${inr(lo)}</b> each`:`<b>+${inr(lo)} to +${inr(hi)}</b> each`}. Your goal total stays <b>${inr(c.I.tgt)}</b> and the finish date does not change.`:`There are no later deposits left to spread this over, so it can't be skipped. Save it a little late instead.`}</div>
+  ${ok?`<button class="btn pri full" style="margin-top:14px" data-a="skipGo" data-p="${pid}">Skip ${c.sl.length>1?c.sl.length+' '+u+'s':'this '+u}</button>`:''}`)}
+A.skipOpen=(pid,i)=>{V.skip={i,k:1};skipSheet(pid)};
+A.skipK=(pid,k)=>{V.skip.k=k;skipSheet(pid)};
+A.skipGo=pid=>{const sk=V.skip,c=skipCalc(pid,sk.i,sk.k);if(!c||!c.tg.length){toast("This can't be skipped");return}
+  const p=S.plans[pid];p.ov=p.ov||{};
+  const rec={id:uid(),date:today(),slots:c.sl,prev:c.sl.map(j=>c.I.a[j]),adds:c.tg.map((j,x)=>[j,c.add[x]])};
+  c.sl.forEach(j=>p.ov[j]=0);c.tg.forEach((j,x)=>p.ov[j]=c.I.a[j]+c.add[x]);
+  (p.skips=p.skips||[]).push(rec);save();closeSheet();render();toast(`${pl(c.sl.length,FREQ[p.freq].unit.toLowerCase())} skipped. The rest of the plan is adjusted`)};
+A.unskip=pp=>{const [pid,id]=String(pp).split('|'),p=S.plans[pid];if(!p||!p.skips)return;const ix=p.skips.findIndex(s=>s.id===id);if(ix<0||ix!==p.skips.length-1)return;
+  const rec=p.skips[ix],I=info(pid),base=amtsOf(pid,p.freq,p.mult||1);p.ov=p.ov||{};
+  rec.adds.forEach(([j,d])=>{if(!I.paid.has(j))p.ov[j]=(p.ov[j]!==undefined?p.ov[j]:base[j])-d});
+  rec.slots.forEach((j,x)=>{p.ov[j]=rec.prev[x]});
+  p.skips.splice(ix,1);if(!p.skips.length)delete p.skips;
+  Object.keys(p.ov).forEach(k=>{if(p.ov[k]===base[k])delete p.ov[k]});if(!Object.keys(p.ov).length)delete p.ov;
+  save();closeSheet();render();toast('Skip undone')};
 A.add=pid=>{const I=info(pid),D=def(pid);
   const quick=[...new Set([I.next>=0?I.a[I.next]:0,100,500,1000,2000,5000].filter(x=>x>0))];
   const hint='Enter an amount to see how many deposits it covers';
@@ -394,6 +458,78 @@ A.copy=()=>{const t=JSON.stringify(S);const ta=$('#bk');ta.value=t;ta.select();
 A.imp=()=>{try{const o=JSON.parse($('#bk').value);if(!o||!o.plans)throw 0;S=o;fix();save();render();toast('Backup restored')}catch(e){toast("This backup doesn't look right")}};
 A.go=p=>{closeSheet();location.hash=p};
 
+/* ---------- festival greetings (Hindu + Christian, 2026-2030) ---------- */
+const FEST=[["lohri","2026-01-13","2026-01-13"],["makar","2026-01-14","2026-01-14"],["vasant","2026-01-23","2026-01-23"],["shivratri","2026-02-15","2026-02-15"],["holi","2026-03-03","2026-03-04"],["gudi","2026-03-19","2026-03-19"],["navratri","2026-03-20","2026-03-25"],["ramnavami","2026-03-26","2026-03-26"],["hanuman","2026-04-02","2026-04-02"],["goodfri","2026-04-03","2026-04-03"],["easter","2026-04-05","2026-04-05"],["baisakhi","2026-04-14","2026-04-14"],["rath","2026-07-16","2026-07-16"],["guru","2026-07-29","2026-07-29"],["onam","2026-08-26","2026-08-26"],["rakhi","2026-08-27","2026-08-28"],["janma","2026-09-03","2026-09-05"],["ganesh","2026-09-14","2026-09-23"],["navratri","2026-10-11","2026-10-19"],["dussehra","2026-10-20","2026-10-20"],["karwa","2026-10-29","2026-10-29"],["diwali","2026-11-06","2026-11-10"],["chhath","2026-11-14","2026-11-16"],["devdiwali","2026-11-24","2026-11-24"],["xmaseve","2026-12-24","2026-12-24"],["xmas","2026-12-25","2026-12-25"],["lohri","2027-01-13","2027-01-13"],["makar","2027-01-15","2027-01-15"],["vasant","2027-02-11","2027-02-11"],["shivratri","2027-03-06","2027-03-06"],["holi","2027-03-21","2027-03-22"],["goodfri","2027-03-26","2027-03-26"],["easter","2027-03-28","2027-03-28"],["gudi","2027-04-07","2027-04-07"],["navratri","2027-04-08","2027-04-14"],["baisakhi","2027-04-14","2027-04-14"],["ramnavami","2027-04-15","2027-04-15"],["hanuman","2027-04-20","2027-04-20"],["rath","2027-07-05","2027-07-05"],["guru","2027-07-18","2027-07-18"],["rakhi","2027-08-16","2027-08-17"],["janma","2027-08-24","2027-08-26"],["ganesh","2027-09-04","2027-09-13"],["onam","2027-09-12","2027-09-12"],["navratri","2027-09-30","2027-10-08"],["dussehra","2027-10-09","2027-10-09"],["karwa","2027-10-18","2027-10-18"],["diwali","2027-10-27","2027-10-31"],["chhath","2027-11-03","2027-11-05"],["devdiwali","2027-11-13","2027-11-13"],["xmaseve","2027-12-24","2027-12-24"],["xmas","2027-12-25","2027-12-25"],["lohri","2028-01-13","2028-01-13"],["makar","2028-01-15","2028-01-15"],["vasant","2028-01-31","2028-01-31"],["shivratri","2028-02-23","2028-02-23"],["holi","2028-03-10","2028-03-11"],["gudi","2028-03-27","2028-03-27"],["navratri","2028-03-27","2028-04-02"],["ramnavami","2028-04-03","2028-04-03"],["hanuman","2028-04-09","2028-04-09"],["baisakhi","2028-04-13","2028-04-13"],["goodfri","2028-04-14","2028-04-14"],["easter","2028-04-16","2028-04-16"],["rath","2028-06-24","2028-06-24"],["guru","2028-07-06","2028-07-06"],["rakhi","2028-08-04","2028-08-05"],["janma","2028-08-12","2028-08-14"],["ganesh","2028-08-23","2028-09-01"],["onam","2028-09-01","2028-09-01"],["navratri","2028-09-19","2028-09-26"],["dussehra","2028-09-27","2028-09-27"],["karwa","2028-10-07","2028-10-07"],["diwali","2028-10-15","2028-10-19"],["chhath","2028-10-22","2028-10-24"],["devdiwali","2028-11-01","2028-11-01"],["xmaseve","2028-12-24","2028-12-24"],["xmas","2028-12-25","2028-12-25"],["lohri","2029-01-13","2029-01-13"],["makar","2029-01-14","2029-01-14"],["vasant","2029-01-19","2029-01-19"],["shivratri","2029-02-11","2029-02-11"],["holi","2029-02-28","2029-03-01"],["goodfri","2029-03-30","2029-03-30"],["easter","2029-04-01","2029-04-01"],["gudi","2029-04-14","2029-04-14"],["baisakhi","2029-04-14","2029-04-14"],["navratri","2029-04-15","2029-04-21"],["ramnavami","2029-04-22","2029-04-22"],["hanuman","2029-04-28","2029-04-28"],["rath","2029-07-13","2029-07-13"],["guru","2029-07-25","2029-07-25"],["rakhi","2029-08-22","2029-08-23"],["onam","2029-08-22","2029-08-22"],["janma","2029-08-31","2029-09-02"],["ganesh","2029-09-11","2029-09-20"],["navratri","2029-10-08","2029-10-15"],["dussehra","2029-10-16","2029-10-16"],["karwa","2029-10-26","2029-10-26"],["diwali","2029-11-03","2029-11-07"],["chhath","2029-11-10","2029-11-12"],["devdiwali","2029-11-20","2029-11-20"],["xmaseve","2029-12-24","2029-12-24"],["xmas","2029-12-25","2029-12-25"],["lohri","2030-01-13","2030-01-13"],["makar","2030-01-14","2030-01-14"],["vasant","2030-02-07","2030-02-07"],["shivratri","2030-03-02","2030-03-02"],["holi","2030-03-19","2030-03-20"],["gudi","2030-04-03","2030-04-03"],["navratri","2030-04-04","2030-04-11"],["ramnavami","2030-04-12","2030-04-12"],["baisakhi","2030-04-14","2030-04-14"],["hanuman","2030-04-18","2030-04-18"],["goodfri","2030-04-19","2030-04-19"],["easter","2030-04-21","2030-04-21"],["rath","2030-07-02","2030-07-02"],["guru","2030-07-15","2030-07-15"],["rakhi","2030-08-12","2030-08-13"],["janma","2030-08-20","2030-08-22"],["ganesh","2030-09-01","2030-09-10"],["onam","2030-09-09","2030-09-09"],["navratri","2030-09-28","2030-10-05"],["dussehra","2030-10-06","2030-10-06"],["karwa","2030-10-15","2030-10-15"],["diwali","2030-10-24","2030-10-28"],["chhath","2030-10-31","2030-11-02"],["devdiwali","2030-11-09","2030-11-09"],["xmaseve","2030-12-24","2030-12-24"],["xmas","2030-12-25","2030-12-25"]];
+const FM={
+ lohri:['Happy Lohri','Warm fires, sweet treats and good times','spark','star'],
+ makar:['Happy Makar Sankranti','Happy Pongal too. May this season bring sweetness','petal','star'],
+ vasant:['Happy Vasant Panchami','May knowledge and joy bloom in your life','petal','star'],
+ shivratri:['Happy Maha Shivratri','Har Har Mahadev','spark','star'],
+ holi:['Happy Holi','May your life be full of colour','burst','splash'],
+ gudi:['Happy Gudi Padwa and Ugadi','Wishing you a bright new year ahead','petal','star'],
+ navratri:['Happy Navratri','Jai Mata Di','spark','lamp'],
+ ramnavami:['Happy Ram Navami','Jai Shri Ram','petal','star'],
+ hanuman:['Happy Hanuman Jayanti','Jai Bajrangbali','spark','star'],
+ baisakhi:['Happy Baisakhi','Also Vishu, Puthandu and Bihu. Happy New Year!','burst','star'],
+ rath:['Happy Rath Yatra','Jai Jagannath','petal','star'],
+ guru:['Happy Guru Purnima','Thank you to every teacher and guide','spark','star'],
+ rakhi:['Happy Raksha Bandhan','To brothers and sisters, near and far','petal','star'],
+ janma:['Happy Janmashtami','Jai Shri Krishna','spark','star'],
+ ganesh:['Happy Ganesh Chaturthi','Ganpati Bappa Morya','petal','star'],
+ onam:['Happy Onam','Wishing you a joyful Thiruvonam','petal','star'],
+ dussehra:['Happy Dussehra','May good always win','spark','star'],
+ karwa:['Happy Karwa Chauth','Wishing you love and a beautiful evening','spark','star'],
+ diwali:['Happy Diwali','May your home glow with light and joy','spark','lamp'],
+ chhath:['Happy Chhath Puja','Wishing you health and happiness','spark','star'],
+ devdiwali:['Happy Dev Diwali','A night of a million lamps','spark','lamp'],
+ goodfri:['Good Friday','Wishing you a peaceful and quiet day','none','star'],
+ easter:['Happy Easter','Wishing you hope, peace and joy','petal','star'],
+ xmaseve:['Merry Christmas Eve','Hope tonight is warm and bright','snow','tree'],
+ xmas:['Merry Christmas','Wishing you joy, peace and love','snow','tree']};
+const SV=(b)=>`<svg viewBox="0 0 64 64" fill="none">${b}</svg>`;
+const FI={
+ lamp:SV('<path d="M10 38h44c0 10-9 16-22 16S10 48 10 38z" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M32 10c7 8 9 13 0 25-9-12-7-17 0-25z" fill="#ffd60a"/>'),
+ splash:SV('<circle cx="24" cy="26" r="15" fill="#ef4444" fill-opacity=".85"/><circle cx="42" cy="26" r="15" fill="#ffd60a" fill-opacity=".85"/><circle cx="33" cy="42" r="15" fill="#22c55e" fill-opacity=".85"/>'),
+ tree:SV('<path d="M32 12l15 19H38l12 15H14l12-15H17z" fill="#22c55e"/><rect x="29" y="46" width="6" height="8" fill="currentColor"/><circle cx="32" cy="10" r="4" fill="#ffd60a"/>'),
+ star:SV('<path d="M32 6l7 17 18 1-14 12 5 18-16-10-16 10 5-18L7 24l18-1z" fill="#ffd60a"/>')};
+function festNow(){if(S.fest===false)return null;const t=today();let b=null;
+  for(const f of FEST){if(t>=f[1]&&t<=f[2]){const len=diffDays(f[1],f[2]);if(!b||len<b.len)b={id:f[0],len}}}
+  return b&&FM[b.id]?{id:b.id,m:FM[b.id]}:null}
+const festPre=()=>{const f=festNow();return f?f.m[0]+' · ':''};
+function festStrip(){const f=festNow();if(!f)return '';
+  return `<button class="fs" data-a="festShow"><span class="fi">${FI[f.m[3]]}</span><span class="sp"><b>${esc(f.m[0])}</b><small>${esc(f.m[1])}</small></span><span class="fm">›</span></button>`}
+function festCard(){const t=today(),up=FEST.filter(f=>f[2]>=t).slice(0,6),sh=s=>{const d=pd(s);return d.getDate()+' '+MON[d.getMonth()]};
+  return `<div class="card">${H3('Festival greetings',';margin-bottom:4px')}<p class="mute" style="font-size:14px;margin:4px 0 10px">Hindu and Christian festivals till 2030. You get a greeting when you open the app. Nothing changes in your savings.</p>
+  <div class="seg"><button class="${S.fest!==false?'on':''}" data-a="festSet" data-v="on">On</button><button class="${S.fest===false?'on':''}" data-a="festSet" data-v="off">Off</button></div>
+  ${up.length?`<label class="f">Coming up</label>${up.map(f=>`<div class="ms"><div class="dot" style="min-width:64px">${sh(f[1])}</div><div class="sp">${esc(FM[f[0]][0])}</div></div>`).join('')}`:''}</div>`}
+const c2=$('#fx2'),x2=c2.getContext('2d');let fp=[],fraf=0,fmode='',ft=0,fon=false,festIsOpen=false,lastHide=0;
+const FCOL=['#ffd60a','#ef4444','#22c55e','#ffffff'];
+function festFxStop(){fon=false;cancelAnimationFrame(fraf);fp=[];x2.clearRect(0,0,c2.width,c2.height)}
+function festFx(mode){festFxStop();if(mode==='none'||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  c2.width=innerWidth;c2.height=innerHeight;fmode=mode;fon=true;ft=0;fraf=requestAnimationFrame(festTick)}
+function festTick(){if(!fon)return;ft++;const W=c2.width,H=c2.height;x2.clearRect(0,0,W,H);const R=Math.random;
+  if(fmode==='burst'&&ft%38===1){const bx=W*(.15+R()*.7),by=H*(.12+R()*.4);for(let i=0;i<34;i++){const a=R()*6.283,v=2+R()*5;fp.push({x:bx,y:by,vx:Math.cos(a)*v,vy:Math.sin(a)*v,s:3+R()*4,c:FCOL[i%4],l:0,max:70+R()*30,g:.06})}}
+  if(fmode==='spark'&&ft%3===0&&fp.length<90)fp.push({x:R()*W,y:H+10,vx:(R()-.5)*.6,vy:-1-R()*2.2,s:2+R()*3,c:R()<.8?'#ffd60a':'#ffffff',l:0,max:H/1.6,g:0,w:R()*6});
+  if(fmode==='snow'&&ft%3===0&&fp.length<110)fp.push({x:R()*W,y:-8,vx:(R()-.5)*.5,vy:.8+R()*1.4,s:2+R()*3.5,c:'#ffffff',l:0,max:H/.9,g:0,w:R()*6});
+  if(fmode==='petal'&&ft%5===0&&fp.length<60)fp.push({x:R()*W,y:-10,vx:(R()-.5)*.8,vy:1+R()*1.4,s:5+R()*5,c:R()<.6?'#ffd60a':'#ef4444',l:0,max:H/.9,g:0,w:R()*6,r:R()*6});
+  fp=fp.filter(p=>{p.l++;p.vy+=p.g;
+    if(fmode==='burst'){p.vx*=.985;p.x+=p.vx;p.y+=p.vy;x2.globalAlpha=Math.max(0,1-p.l/p.max)}
+    else if(fmode==='spark'){p.x+=p.vx+Math.sin(p.l*.05+p.w)*.3;p.y+=p.vy;x2.globalAlpha=Math.max(0,(.35+.65*Math.abs(Math.sin(p.l*.09+p.w)))*(1-p.l/p.max))}
+    else if(fmode==='snow'){p.x+=p.vx+Math.sin(p.l*.03+p.w)*.5;p.y+=p.vy;x2.globalAlpha=.85}
+    else{p.x+=p.vx+Math.sin(p.l*.04+p.w)*.8;p.y+=p.vy;p.r+=.05;x2.globalAlpha=.9}
+    x2.fillStyle=p.c;x2.beginPath();
+    if(fmode==='petal')x2.ellipse(p.x,p.y,p.s,p.s/2.2,p.r,0,6.283);else x2.arc(p.x,p.y,p.s,0,6.283);
+    x2.fill();return p.l<p.max&&p.y<H+20&&p.y>-30});
+  x2.globalAlpha=1;fraf=requestAnimationFrame(festTick)}
+function festShow(){const f=festNow();if(!f)return;festIsOpen=true;
+  $('#fc').innerHTML=`<div class="fc"><div class="fbig">${FI[f.m[3]]}</div><small class="fdate">${fdate(today())}</small><h2>${esc(f.m[0])}</h2><p>${esc(f.m[1])}</p><button class="btn pri full" data-a="festClose">Continue</button></div>`;
+  $('#fest').classList.add('on');festFx(f.m[2]);buzz()}
+A.festShow=()=>festShow();
+A.festClose=()=>{festIsOpen=false;$('#fest').classList.remove('on');festFxStop()};
+A.festSet=(_,__,el)=>{S.fest=el.dataset.v==='on';save();render()};
+$('#fest').addEventListener('click',e=>{if(e.target.id==='fest')A.festClose()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)lastHide=Date.now();else if(lastHide&&Date.now()-lastHide>90000&&!festIsOpen&&festNow())festShow()});
+
 /* new goal */
 A.ngm=(_,__,el)=>{V.ng.mode=el.dataset.v;if(V.ng.mode==='amount'&&V.ng.style==='rising')V.ng.style='equal';render()};
 A.ngf=(_,__,el)=>{const f=el.dataset.v;if(f===V.ng.freq)return;const days=V.ng.count*FREQ[V.ng.freq].days;V.ng.freq=f;V.ng.count=Math.max(1,Math.min(FREQ[f].max,Math.round(days/FREQ[f].days)));render()};
@@ -402,6 +538,7 @@ A.ngs=(_,__,el)=>{V.ng.style=el.dataset.v;render()};
 A.ngt=(_,__,el)=>{V.ng.target=+el.dataset.v;render()};
 A.nga=(_,__,el)=>{V.ng.amount=+el.dataset.v;render()};
 A.ngx=(_,__,el)=>{V.ng.step=+el.dataset.v;render()};
+A.ngr=(_,__,el)=>{V.ng.reverse=el.dataset.v==='1';render()};
 function ngClean(g){const c={...g,rate:0,step:g.style==='compound'?g.step:0};if(c.mode==='amount'&&c.style!=='compound')c.step=0;return c}
 function ngCheck(g){const mx=FREQ[g.freq].max;
   if(!g.name.trim())return 'Give your goal a name';
@@ -418,16 +555,17 @@ function ngPreview(){const g=V.ng,el=$('#ngp');if(!el)return;
   const err=ngCheck({...g,name:g.name||'x'});
   if(err){el.innerHTML=`<div class="card"><div class="note" style="color:var(--red);margin:0">${err}</div></div>`;return}
   const c=ngClean(g),a=customAmounts(c),P=projectFV(a,c.freq,0),end=fdate(slotDate({start:c.start,freq:c.freq},a.length-1)),per=FREQ[c.freq].per,dur=durTxt(c.freq,c.count);
-  const grows=c.step>0,same=!grows&&c.style!=='rising';
-  const lead=c.mode==='amount'?`If you save <b>${inr(a[0])} ${per}</b>${grows?`, growing ${c.step}% every month,`:''} for <b>${dur}</b>, you will have put in <b>${inr(P.inv)}</b> by ${end}.`
-    :`To reach <b>${inr(P.inv)}</b> in <b>${dur}</b>, save ${same?`<b>about ${inr(P.inv/a.length)} ${per}</b>`:`<b>${inr(a[0])}</b> at first, rising to <b>${inr(a[a.length-1])}</b> ${per}`}. You finish on ${end}.`;
+  const grows=c.step>0,rev=revOn(c),same=!grows&&c.style!=='rising';
+  const lead=c.mode==='amount'&&rev?`If you start with <b>${inr(a[0])} ${per}</b> and ease down to <b>${inr(a[a.length-1])}</b> over <b>${dur}</b>, you will have put in <b>${inr(P.inv)}</b> by ${end}.`
+    :c.mode==='amount'?`If you save <b>${inr(a[0])} ${per}</b>${grows?`, growing ${c.step}% every month,`:''} for <b>${dur}</b>, you will have put in <b>${inr(P.inv)}</b> by ${end}.`
+    :`To reach <b>${inr(P.inv)}</b> in <b>${dur}</b>, save ${same?`<b>about ${inr(P.inv/a.length)} ${per}</b>`:`<b>${inr(a[0])}</b> at first, ${rev?'easing down':'rising'} to <b>${inr(a[a.length-1])}</b> ${per}`}. You finish on ${end}.`;
   el.innerHTML=`<div class="card">${H3('Your plan in numbers',';margin-bottom:8px')}<p style="font-size:15px">${lead}</p>
   <div class="pv"><div><small>First deposit</small><b>${inr(a[0])}</b></div><div><small>Last deposit</small><b>${inr(a[a.length-1])}</b></div><div><small>Duration</small><b>${durHuman(c.freq,c.count)||pl(c.count,FREQ[c.freq].unit.toLowerCase())}</b></div>
   <div><small>You put in</small><b>${inr(P.inv)}</b></div><div><small>Deposits</small><b>${a.length}</b></div><div><small>Average</small><b>${inr(P.inv/a.length)}</b></div></div>
   <div style="margin-top:14px;font-size:13px" class="mute">How your savings add up</div>${growthBars(P)}</div>`}
 A.createGoal=()=>{const g=V.ng;g.target=Math.round(g.target);g.amount=Math.round(g.amount);const err=ngCheck(g);if(err){toast(err);return}
   const c=ngClean(g),a=customAmounts(c),tot=a.reduce((x,y)=>x+y,0);
-  const id='g_'+uid();S.plans[id]={start:c.start,freq:c.freq,mult:1,deps:[],created:today(),custom:{name:c.name.trim(),mode:c.mode,target:tot,amount:c.amount,count:c.count,style:c.mode==='amount'?(c.step>0?'compound':'equal'):c.style,step:c.step}};
+  const id='g_'+uid();S.plans[id]={start:c.start,freq:c.freq,mult:1,deps:[],created:today(),custom:{name:c.name.trim(),mode:c.mode,target:tot,amount:c.amount,count:c.count,style:c.mode==='amount'?(c.step>0?'compound':'equal'):c.style,step:c.step,reverse:!!g.reverse&&(c.step>0||c.style==='rising')}};
   if(c.mode==='amount'){S.plans[id].custom.mode='amount'}
   save();V.ng=null;confetti(100);toast(`${c.name.trim()} started`);location.hash='plan-'+id};
 
@@ -467,7 +605,7 @@ function pc(pid){const D=def(pid),p=S.plans[pid];
 function vPlans(){return `<div class="top"><div><small>Ready plans or your own</small><h1>Plans</h1></div></div>${newBtn}${goalIds().map(pc).join('')}${PIDS.map(pc).join('')}
   <div class="card">${H3('Which one should I pick?',';margin-bottom:6px')}<p class="mute" style="font-size:14px">New to saving: <b style="color:var(--ink)">365 Day Challenge</b>. Daily income or pocket money: <b style="color:var(--ink)">Lakhpati Ladder</b>. Monthly salary: <b style="color:var(--ink)">Double Lakh Wave</b>. Saving for something specific, like a phone or a trip: <b style="color:var(--ink)">create your own goal</b>.</p></div>`}
 
-function vNew(){if(!V.ng)V.ng={name:'',mode:'target',target:50000,amount:100,freq:'daily',count:365,style:'equal',step:5,start:today()};const g=V.ng,F=FREQ[g.freq],u=F.unit.toLowerCase();
+function vNew(){if(!V.ng)V.ng={name:'',mode:'target',target:50000,amount:100,freq:'daily',count:365,style:'equal',step:5,reverse:false,start:today()};const g=V.ng,F=FREQ[g.freq],u=F.unit.toLowerCase();
   const styles=g.mode==='amount'?[['equal','Same amount','every time'],['compound','Step-up','grows monthly']]:[['equal','Same','steady'],['rising','Rising','start small'],['compound','Step-up','grows by %']];
   return `<div class="top"><button class="back" data-a="go" data-p="plans" aria-label="Back">‹</button><div class="sp"><small class="mute">New goal</small><h1 style="font-size:24px;font-weight:800">Create your goal</h1></div></div>
   <div class="card"><label class="f" for="gn" style="margin-top:0">Goal name</label><input class="in" id="gn" maxlength="30" placeholder="e.g. New phone, Goa trip, Bike" value="${esc(g.name)}">
@@ -482,6 +620,7 @@ function vNew(){if(!V.ng)V.ng={name:'',mode:'target',target:50000,amount:100,fre
   <label class="f">Deposit style</label><div class="seg">${styles.map(([v,l,s])=>`<button class="${g.style===v?'on':''}" data-a="ngs" data-v="${v}">${l}<small>${s}</small></button>`).join('')}</div>
   ${g.style==='compound'?`<label class="f" for="gx">Increase my deposit by (% every month)</label><input class="in" id="gx" type="number" inputmode="decimal" min="0" max="50" step="0.5" value="${g.step}">
   <div class="chips">${[2,5,10,15].map(v=>`<button class="${g.step===v?'on':''}" data-a="ngx" data-v="${v}">${v}% / month</button>`).join('')}</div>`:''}
+  ${g.style!=='equal'?`<label class="f">Order of deposits</label><div class="seg"><button class="${!g.reverse?'on':''}" data-a="ngr" data-v="0">Normal<small>small to big</small></button><button class="${g.reverse?'on':''}" data-a="ngr" data-v="1">Reverse<small>big to small</small></button></div>`:''}
   <label class="f" for="gs">Start date</label><input class="in" id="gs" type="date" value="${g.start}"></div>
   <div id="ngp"></div>
   <button class="btn pri full" style="min-height:54px;font-size:16px" data-a="createGoal">Start goal</button>`}
@@ -520,8 +659,8 @@ function insights(pid,I){const p=I.p,D=def(pid),t=today(),rows=[];
     rows.push(['Avg',`You are saving about <b>${inr(r)}</b> a day, <b>${inr(r*30.44)}</b> a month.`])}
   rows.push(['Ends',`Planned finish: <b>${fdate(endPlan)}</b>, ${durTxt(p.freq,I.n)} in total.`]);
   return `<div class="card">${H3('Insights',';margin-bottom:4px')}${rows.map(([k,v])=>`<div class="ms"><div class="dot">${k}</div><div class="sp">${v}</div></div>`).join('')}</div>`}
-function cell(pid,I,i,inner,cls){const D=def(pid),paid=I.paid.has(i),late=!D.anyOrder&&i<I.cur&&!paid,fut=i>I.cur&&!paid;
-  return `<button class="c ${cls||''} ${paid?'paid':''} ${late?'late':''} ${i===I.cur&&!paid?'now':''} ${fut?'fut':''} ${D.boost(I.p.freq,i)?'boost':''}" data-a="slot" data-p="${pid}" data-i="${i}">${inner}</button>`}
+function cell(pid,I,i,inner,cls){const D=def(pid),sk=I.skipped.has(i),paid=I.paid.has(i)&&!sk;if(sk)inner=inner.replace(/(<\/small>)[^]*$/,'$1skip');const late=!D.anyOrder&&i<I.cur&&!I.paid.has(i),fut=i>I.cur&&!I.paid.has(i);
+  return `<button class="c ${cls||''} ${paid?'paid':''} ${sk?'skp':''} ${late?'late':''} ${i===I.cur&&!I.paid.has(i)?'now':''} ${fut?'fut':''} ${D.boost(I.p.freq,i)?'boost':''}" data-a="slot" data-p="${pid}" data-i="${i}">${inner}</button>`}
 
 function vPlan(pid){const D=def(pid),I=info(pid),p=I.p,f=p.freq,nx=I.next;
   let grid='';
@@ -546,13 +685,15 @@ function vPlan(pid){const D=def(pid),I=info(pid),p=I.p,f=p.freq,nx=I.next;
   ${I.overdue&&!D.anyOrder?`<span class="chip late">${pl(I.overdue,'deposit')} missed</span>`:''}${D.anyOrder&&I.overdue?`<span class="chip late">${pl(I.overdue,'number')} behind</span>`:''}
   <button class="btn pri full" style="margin-top:8px;min-height:54px;font-size:16px" data-a="tick" data-p="${pid}" data-i="${nx}">✓ I saved ${inr(I.a[nx])}</button>
   <div class="btns"><button class="btn" data-a="add" data-p="${pid}">+ Add amount</button>${D.anyOrder?`<button class="btn" data-a="lucky" data-p="${pid}">Random number</button>`:''}</div>
+  ${D.anyOrder?'':`<button class="btn full" style="margin-top:8px" data-a="skipOpen" data-p="${pid}" data-i="${nx}">Can't save? Skip or pause</button>`}
   ${I.extra>0?`<p class="mute" style="font-size:13px">${inr(I.extra)} in bonus, added to your next amount</p>`:''}</div>`}
   ${insights(pid,I)}
   <h2 class="sec">${pid==='p365'?'365 numbers':FREQ[f].label+' calendar'} <span>tap to tick</span></h2>
-  <div class="legend"><span><i style="background:var(--g)"></i>Saved</span>${D.anyOrder?'':'<span><i style="border:1.5px solid var(--red)"></i>Missed</span>'}<span><i style="border:2px solid var(--y)"></i>Today</span>${pid==='lakh2'?'<span><i style="background:var(--y);border-radius:50%;width:6px;height:6px"></i>Payday boost</span>':''}</div>
+  <div class="legend"><span><i style="background:var(--g)"></i>Saved</span>${p.skips&&p.skips.length?'<span><i style="border:1.5px dashed var(--mute)"></i>Skipped</span>':''}${D.anyOrder?'':'<span><i style="border:1.5px solid var(--red)"></i>Missed</span>'}<span><i style="border:2px solid var(--y)"></i>Today</span>${pid==='lakh2'?'<span><i style="background:var(--y);border-radius:50%;width:6px;height:6px"></i>Payday boost</span>':''}</div>
   ${grid}
   <h2 class="sec">History <span>${p.deps.length}</span></h2>
   <div class="card">${hist.length?hist.map(d=>`<div class="hist"><div class="sp"><div class="a">+${inr(d.amt)}</div><div class="mute" style="font-size:13px">${fdate(d.date)} · ${d.slots.length?(d.slots.length===1?slotName(pid,f,d.slots[0]):pl(d.slots.length,slotWord(pid))):'Bonus'}${d.note?' · '+esc(d.note):''}</div></div><button class="x" aria-label="Delete" data-a="ask" data-m="Delete this ${inr(d.amt)} entry? Its ticks will be removed too." data-f="delDep" data-p="${pid}|${d.id}">×</button></div>`).join(''):'<div class="empty">No entries yet. Make your first tick above.</div>'}</div>
+  ${p.skips&&p.skips.length?`<h2 class="sec">Skipped <span>${p.skips.reduce((s,r)=>s+r.slots.length,0)}</span></h2><div class="card">${[...p.skips].reverse().map((r,x)=>`<div class="hist"><div class="sp"><div class="a" style="color:var(--mute)">${inr(r.prev.reduce((a,b)=>a+b,0))} spread out</div><div class="mute" style="font-size:13px">${fdate(r.date)} · ${r.slots.length>1?slotName(pid,f,r.slots[0])+' to '+slotName(pid,f,r.slots[r.slots.length-1]):slotName(pid,f,r.slots[0])}</div></div>${x===0?`<button class="x" aria-label="Undo skip" data-a="unskip" data-p="${pid}|${r.id}">↺</button>`:''}</div>`).join('')}</div>`:''}
   <button class="btn dang full" data-a="ask" data-m="Delete ${esc(D.name)} completely? All its entries will be erased." data-f="resetPlan" data-p="${pid}">Delete plan</button>`}
 
 function vStats(){const ac=active();const all=[];ac.forEach(k=>S.plans[k].deps.forEach(d=>all.push(d)));
@@ -581,6 +722,7 @@ function vMore(){return `<div class="top"><div><small>App settings</small><h1>Se
   <div class="card"><label class="f" for="nm" style="margin-top:0">Your name</label><input class="in" id="nm" value="${esc(S.name)}" maxlength="24" placeholder="Shown on the home screen"></div>
   <div class="card">${H3('Appearance',';margin-bottom:4px')}<label class="f">Theme</label><div class="seg">${[['auto','Auto'],['light','Light'],['dark','Dark']].map(([v,l])=>`<button class="${(S.theme||'auto')===v?'on':''}" data-a="theme" data-v="${v}">${l}</button>`).join('')}</div>
   <label class="f">Glass effect</label><div class="seg"><button class="${S.glass!==false?'on':''}" data-a="glass" data-v="on">On</button><button class="${S.glass===false?'on':''}" data-a="glass" data-v="off">Off<small>faster on old phones</small></button></div></div>
+  ${festCard()}
   <div class="card">${H3('Backup')}<p class="mute" style="font-size:14px;margin:4px 0 10px">Your data is saved only on this phone. Before switching phones, copy the backup and keep it somewhere safe (WhatsApp, Notes). Paste it here later to bring everything back.</p>
   <textarea class="in" id="bk" placeholder="Paste your backup here"></textarea><div class="btns" style="margin-top:10px">${window.AndroidBridge?'<button class="btn em" data-a="share">Share backup</button>':''}<button class="btn ${window.AndroidBridge?'':'em'}" data-a="copy">Copy backup</button><button class="btn" data-a="imp">Restore</button></div></div>
   <button class="btn dang full" data-a="ask" data-m="All plans, goals and entries will be erased. This can't be undone." data-f="resetAll">Reset everything</button>
@@ -600,7 +742,7 @@ function render(){
   else if(h==='hisab'){html=vStats();nav='hisab'}
   else if(h==='more'){html=vMore();nav='more'}
   else {html=vHome();view='home'}
-  const y=scrollY;$('#app').innerHTML=html;
+  const y=scrollY;$('#app').innerHTML=html;{const tp=$('#app > .top');if(tp){const fs=festStrip();if(fs)tp.insertAdjacentHTML('afterend',fs)}}
   ['home','hisab','plans','more'].forEach(k=>$('#n-'+k).classList.toggle('on',k===nav));
   if(view!==lastView){scrollTo(0,0);countUp()}else scrollTo(0,y);
   lastView=view;
@@ -621,7 +763,7 @@ function applyLook(){const r=document.documentElement;r.classList.toggle('gl',S.
   const dark=S.theme==='dark'||(S.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);
   try{window.AndroidBridge&&AndroidBridge.setBars&&AndroidBridge.setBars(dark)}catch(e){}}
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>applyLook())}catch(e){}
-window.__gullakBack=()=>{if(sheetOpen){closeSheet();return true}
+window.__gullakBack=()=>{if(festIsOpen){A.festClose();return true}if(sheetOpen){closeSheet();return true}
   const h=location.hash.slice(1)||'home';if(h==='home')return false;
   const id=h.replace(/^(plan|setup|goal)-/,'');
   location.hash=h.startsWith('plan-')?'home':(h.startsWith('setup-')||h.startsWith('goal-'))?(S.plans[id]?'plan-'+id:'plans'):h==='new'?'plans':'home';return true};
@@ -632,6 +774,7 @@ A.rename=pid=>{openSheet(`<h3>Rename goal</h3><input class="in" id="rn" maxlengt
 A.doRename=pid=>{const v=$('#rn').value.trim();if(!v){toast('Enter a name');return}S.plans[pid].custom.name=v;save();closeSheet();render();toast('Renamed')};
 window.addEventListener('hashchange',()=>{closeSheet();if(!location.hash.startsWith('#setup-'))V.setup.pid=null;render()});
 load();applyLook();render();
+if(festNow())setTimeout(festShow,350);
 }
 </script>
 </body>
